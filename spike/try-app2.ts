@@ -1,0 +1,73 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { launch } from './app.ts'
+const { app, page, logs, shot, works } = await launch({ fresh: true, exe: process.argv[2] })
+const ks = () => readFileSync(join(works, '放学后的天台/data/scenario/ch1.ks'), 'utf8')
+const type = async (s: string) => { await page.keyboard.insertText(s); await page.waitForTimeout(40) }
+const key = async (k: string, wait = 80) => { await page.keyboard.press(k); await page.waitForTimeout(wait) }
+const slash = async (q: string) => { await page.keyboard.type('/' + q); await page.waitForTimeout(120); await key('Enter', 200) }
+try {
+  await page.getByPlaceholder('比如：放学后的天台').fill('放学后的天台')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.script', { timeout: 60000 })
+  await page.waitForTimeout(400)
+  await type('放学的铃声响过很久了。')
+  await key('Enter')
+  await slash('bj')
+  await shot('14-newbg')
+  await page.keyboard.insertText('教室')
+  await key('Enter', 400)
+  await shot('15-bg')
+  await key('Escape')
+  await key('ArrowDown')
+  // 新角色，经 Tab 菜单
+  await key('Tab', 150)
+  await key('ArrowDown')
+  await key('Enter', 200)
+  await shot('16-newrole')
+  await page.keyboard.insertText('小雪')
+  await key('Enter', 300)
+  await type('你还没回去吗？')
+  await key('Enter')
+  await key('Tab', 150)
+  await key('ArrowDown'); await key('ArrowDown')
+  await key('Enter', 200)
+  await page.keyboard.insertText('阿树')
+  await key('Enter', 300)
+  await type('风有点大，再待一会儿。')
+  await key('Enter')
+  await type('小雪：')
+  await type('那我陪你。')
+  await key('Enter')
+  await slash('js')
+  await page.waitForTimeout(200)
+  await shot('17-char')
+  await key('Escape')
+  await page.waitForTimeout(900)
+  await shot('18-script')
+  console.log(ks())
+  // 选中文字加效果
+  await page.locator('.line', { hasText: '那我陪你' }).locator('.say').click()
+  await key('End')
+  for (let i = 0; i < 3; i++) await key('Shift+ArrowLeft', 20)
+  await page.waitForTimeout(150)
+  await shot('19-bar')
+  await page.locator('.style-bar button').first().click()
+  await page.waitForTimeout(200)
+  // 选项
+  await key('End')
+  await key('Enter')
+  await slash('xx')
+  await page.waitForTimeout(200)
+  await type('一起回家')
+  await page.locator('.choice-text').nth(1).fill('再吹会儿风')
+  await shot('20-choice')
+  await page.waitForTimeout(900)
+  console.log(ks())
+} catch (e) {
+  console.log('失败', e)
+  await shot('fail').catch(() => {})
+} finally {
+  console.log(logs.filter((l) => !l.includes('Content-Security')).join('\n'))
+  await app.close()
+}

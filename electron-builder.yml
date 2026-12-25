@@ -1,0 +1,33 @@
+appId: io.github.krcreator
+productName: KR Creator
+copyright: MIT License
+electronDist: node_modules/electron/dist
+directories:
+  output: dist
+files:
+  - out/**
+  - package.json
+  # 只有图片库要跟着走，其余依赖都已经打进 out/
+  - '!**/*.map'
+extraResources:
+  # 占位背景和立绘只在本机用，不能随软件分发
+  - { from: resources, to: ., filter: ['**/*', '!art'] }
+electronLanguages: [zh-CN, en-US]
+npmRebuild: false
+win:
+  icon: resources/icon.ico
+  target:
+    - { target: nsis, arch: x64 }
+    - { target: zip, arch: x64 }
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+  include: scripts/installer.nsh
+  installerLanguages: [zh_CN]
+  language: 2052
+  shortcutName: KR Creator
+  artifactName: KR-Creator-${version}-setup.${ext}
+# GitHub 会改掉附件名里的中文，所以用英文
+artifactName: KR-Creator-${version}-portable.${ext}

@@ -1,0 +1,24 @@
+name: 遇到问题
+description: 出错、卡住、结果不对
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 做了哪几步，本来想要什么，结果怎样。有截图最好，直接拖进来
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 软件版本
+      description: 起始页底部能看到
+      placeholder: 0.1.0，安装版
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Windows 版本和显卡
+      description: 游戏窗口黑屏或打不开时请一定写上显卡
+      placeholder: Windows 11，GTX 1650

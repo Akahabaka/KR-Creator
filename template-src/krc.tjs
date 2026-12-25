@@ -1,0 +1,246 @@
+// KR Creator 的作品运行支持。由软件维护，请不要改这个文件；自己的代码写在 custom.tjs。
+
+// 只有一种语言时，框架不查翻译表，菜单会是英文；这里照常查中文表
+KAGLanguage.ui = function(text, lang) {
+    if (typeof text != "String" || text == "") return text;
+    var r = find(tableFor(lang).strings, text);
+    return r !== void ? r : text;
+} incontextof KAGLanguage;
+KAGLanguage.loadTable();
+
+// 角色叫 Alice、Selina 这样的英文名时：剧本里的指令会被引擎变成小写，台词前的名字却照原样，两边统一用小写去查；
+// se、bgm 开头的名字也不能当成音效和音乐
+KAGEnvironment.krcGetCharacter = KAGEnvironment.getCharacter;
+KAGEnvironment.getCharacter = function(name, initName) {
+    return krcGetCharacter(typeof name == "String" ? name.toLowerCase() : name, typeof initName == "String" ? initName.toLowerCase() : initName);
+};
+KAGEnvironment.krcGetCommandTarget = KAGEnvironment.getCommandTarget;
+KAGEnvironment.getCommandTarget = function(tagName, elm) {
+    if (characterInits[tagName] !== void) {
+        var ch = getCharacter(tagName);
+        if (ch !== void && !ch.deleteFlag) return ch;
+    }
+    return krcGetCommandTarget(tagName, elm);
+};
+
+// 软件写出的作品设置
+var krcSettings = Scripts.evalStorage("krc_settings.tjs");
+
+// 场景标题是写给作者看的，默认不弹给玩家，免得剧透
+function krcOptions()
+{
+    var first = %[ "chapterTitles" => false, "nowPlaying" => false, "faceWindow" => krcSettings.showFace ];
+    var names = [ "chapterTitles", "nowPlaying", "faceWindow" ];
+    for (var i = 0; i < names.count; i++)
+        if (KAGOptions[names[i]] !== void) KAGOptions[names[i]].initial = first[names[i]];
+    // 第一次打开时窗口用多大：连标题栏和菜单（留 100 像素）放得下的最大一档。1080p 屏幕上是 75%
+    var sizes = [ 100, 75, 50 ];
+    for (var i = 0; i < sizes.count; i++) {
+        KAGOptions.windowSize.initial = sizes[i];
+        if (19.2 * sizes[i] <= System.desktopWidth && 10.8 * sizes[i] + 100 <= System.desktopHeight) break;
+    }
+    quickMenuStory = krcQuickMenu(quickMenuStory);
+    quickMenuReplay = krcQuickMenu(quickMenuReplay);
+}
+
+// ---- 对话框的两种摆法：画面下方、铺满全屏
+//
+// 摆法和回忆的色调都记在框架的“对话框样式”里（env msgstyle=），所以读档、回看、从某一句开始播放时都会恢复。
+// 样式名：空 = 下方，full = 铺满，memory = 下方的回忆，full_memory = 铺满的回忆。
+
+KAGDefineMessageStyle("full", %[ frame:"messagewindow_full", nameframe:"" ]);
+KAGDefineMessageStyle("full_memory", %[ frame:"messagewindow_memory_full", nameframe:"" ]);
+
+// 换摆法不影响回忆，进出回忆不影响摆法
+function krcStyleName(now, name)
+{
+    var full = krcIsFull(now), memory = now !== void && now.indexOf("memory") >= 0;
+    switch (name) {
+    case "full":   full = true; break;
+    case "bottom": full = false; break;
+    case "memory": memory = true; break;
+    case void: case "": case "normal": memory = false; break;
+    default: return name;
+    }
+    return full ? (memory ? "full_memory" : "full") : (memory ? "memory" : "");
+}
+function krcIsFull(name) { return name !== void && name.substr(0, 4) == "full"; }
+function krcFull() { return krcIsFull(KAGMessageStyleNow); }
+
+// 某种样式的位置和边距，写法同 [position]
+function krcBox(name)
+{
+    var box = %[ "opacity" => 255, "marginl" => faceWindowMargin(), "namefade" => 150, "followopacity" => true ];
+    (Dictionary.assign incontextof box)(krcIsFull(name) ? krcSettings.full : krcSettings.bottom, false);
+    return box;
+}
+
+// [initscene] 摆好对话框
+function krcPosition()
+{
+    var box = krcBox("normal");
+    box.frame = "messagewindow", box.nameframe = krcSettings.nameInText ? "" : "namebox", box.visible = false;
+    (kag.currentPage ? kag.back : kag.fore).messages[0].setPosition(box);
+    krcChoiceImages(false);
+}
+
+var krcApplyFrames = KAGApplyMessageStyle;
+KAGApplyMessageStyle = function(name, pages)
+{
+    if (typeof global.kag == "Object" && kag !== void) {
+        var box = krcBox(name), st = KAGMessageStyles[name === void || name == "" ? "normal" : name];
+        for (var p = pages == "back" ? 1 : 0; p < 2; p++) {
+            var m = (p ? kag.back : kag.fore).messages[0];
+            if (m === void || m.left == box.left && m.top == box.top && m.imageWidth == box.width && m.imageHeight == box.height) continue;
+            if (st !== void) box.frame = st.frame, box.nameframe = krcSettings.nameInText || st.nameframe === void ? "" : st.nameframe;
+            m.setPosition(box);
+        }
+        krcChoiceImages(krcIsFull(name));
+    }
+    krcApplyFrames(name, pages);
+};
+
+// 名字写在正文里：【栞】另起一行。铺满时一页有几个人说话，名字框放不下
+function krcInlineName(m, text)
+{
+    if (m !== kag.fore.messages[0] && m !== kag.back.messages[0]) return false;
+    if (!krcSettings.nameInText && !krcFull()) return false;
+    if (m.nameLayer !== void) m.nameLayer.visible = false;
+    if (text == "") return true;
+    // 重画时会再走到这里，里面的字不用另外记
+    var states = m.redrawTextStates, on = m.redrawTextEnabled;
+    if (on) m.redrawTextStates = [];
+    if (m.x > m.marginL) m.processReturn();
+    text = "【" + text + "】";
+    for (var i = 0; i < text.length; i++) m.processCh(text.charAt(i), 0);
+    m.processReturn();
+    if (on) m.redrawTextStates = states;
+    return true;
+}
+function krcPageTop(m) { return m.y <= m.marginT && m.x <= m.marginL; }
+
+// 铺满时一句句往下排。框架在每一句开头清空对话框，这里改成另起一行；剩的地方不够写下一句才让它清
+var krcLineDone = false;
+function krcNextLine(m)
+{
+    krcLineDone = false;
+    if (!krcFull()) return false;
+    if (krcPageTop(m)) return true;
+    if (m.y + (m.defaultFontSize + m.lineSpacing) * 4 > m.imageHeight - m.marginB) return false;
+    if (m.x > m.marginL) m.processReturn();
+    kag.tagHandlers.resetfont(%[]);
+    return true;
+}
+// 框架自己在两句之间加的换行已经由上面做了
+function krcSkipReturn()
+{
+    var skip = krcLineDone && krcFull();
+    krcLineDone = false;
+    return skip;
+}
+
+// 选项：下方对话框时排在对话框上面，铺满时接在正文后面，文字都和正文对齐
+function krcChoiceImages(full)
+{
+    if (krcSettings.textChoices) kag.selectLayer.normalImage = full ? "select_full" : "select_normal";
+}
+function krcChoiceFont()
+{
+    if (krcSettings.textChoices) kag.setSelectOptions(%[ bold:false, edge:false, shadow:true, shadowcolor:0, size:kag.fore.messages[0].defaultFontSize ]);
+}
+function krcChoicePlaces(count)
+{
+    var full = krcFull();
+    if (!full && !krcSettings.textChoices) return;
+    var m = kag.fore.messages[0], text = krcSettings.textChoices;
+    var w = text ? m.imageWidth : 900, h = text ? 74 : 96, all = h * count, x = text ? m.left : (kag.scWidth - w) \ 2;
+    var y = m.top - 12 - all;
+    if (full) {
+        y = m.top + (krcPageTop(m) ? m.marginT : m.y + m.lineSize + m.lineSpacing + 24);
+        var last = m.top + m.imageHeight - m.marginB - all;
+        if (y > last) y = last;
+    }
+    if (y < 12) y = 12;
+    var r = [];
+    for (var i = 0; i < count; i++) r.add([ x + w / 2, y + h * i + h / 2 ]);
+    return r;
+}
+
+// 对话框右下角的按钮：素颜主题只留常用的几个
+function krcQuickMenu(items)
+{
+    if (!krcSettings.textMenu) return items;
+    var want = [ "back", "auto", "skip", "quickSave", "quickLoad", "save", "load", "exitScene", "backlog", "config" ], r = [];
+    for (var i = 0; i < want.count; i++)
+        for (var j = 0; j < items.count; j++)
+            if (items[j].action == want[i]) {
+                items[j].x = r.count * 88;
+                r.add(items[j]);
+            }
+    return r;
+}
+
+// 走完一条线：清掉“上次的进度”，否则回到标题会马上问要不要接着玩
+function krcEnding()
+{
+    kag.continueWanted = false;
+    kag.continuePoints = 0;
+    if (kag.hasContinue) kag.eraseBookMark(kag.continueSlot);
+}
+
+// 标题画面的音乐
+function krcTitleMusic()
+{
+    if (tf.musicplaying || krcSettings.titleBgm == "") return;
+    kag.clearBgmStop();
+    kag.bgm.play(%[ storage:krcSettings.titleBgm, loop:true ]);
+}
+
+// 软件里的预览：优先读取预览目录里的剧本
+var krcPreviewDir = System.getArgument("-krcpreview");
+if (krcPreviewDir !== void) Storages.addAutoPath(krcPreviewDir);
+
+function krcRefresh()
+{
+    // 预览不留“上次的进度”，回到标题时才不会弹出询问、挡住后面的播放
+    kag.continueSlot = -1;
+    if (krcPreviewDir !== void) {
+        // 重新登记目录，引擎才看得到新写出的剧本
+        Storages.removeAutoPath(krcPreviewDir);
+        Storages.addAutoPath(krcPreviewDir);
+    }
+    // 剧本名字没变时引擎不会重新读，先换成别的剧本
+    kag.conductor.loadScenario("krc_values.ks");
+    kag.hideSelect();
+    // 标题画面是在后台页上布置的，没淡入完就跳走的话，后面的话会写错地方
+    if (kag.transCount > 0) kag.stopAllTransitions(true);
+    kag.setCurrentMessageLayer(%[ "page" => "fore", "layer" => "message0" ]);
+}
+
+// 预览：回到标题画面，从头玩
+function krcTitle()
+{
+    krcRefresh();
+    kag.process("title.ks", "*backtotitle");
+}
+
+// 预览：从某一句开始播放
+function krcPlay(storage, label, index)
+{
+    krcRefresh();
+    KAGOptionSet("chapterTitles", false);
+    KAGOptionSet("nowPlaying", false);
+    KAGOptionSet("faceWindow", krcSettings.showFace);
+    world_object.initPlayer();
+    world_object.player.seek(storage, label, index);
+    kag.process(storage, label);
+}
+
+// 预览：现在播到哪一句（剧本、场景、第几段文字）
+function krcWhere()
+{
+    if (typeof global.kag != "Object" || kag === void || kag.conductor === void) return "";
+    var p = typeof global.world_object == "Object" && world_object !== void ? world_object.player : void;
+    if (p === void || !p.working || p.scenario === void) return kag.conductor.curStorage + "|||" + kag.inStable;
+    return p.curStorage + "|" + p.curLabel + "|" + p.curTextId + "|" + (kag.clickWaiting || kag.selectShowing);
+}

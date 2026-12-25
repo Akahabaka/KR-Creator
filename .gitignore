@@ -1,0 +1,11 @@
+node_modules/
+dist/
+out/
+# 下载的引擎和第三方文件，不进版本库
+vendor/
+# 验证过程中产生的临时工程和截图
+spike/.work/
+resources/
+# 占位背景和立绘，只在本机用，见 template-src/art/README.md
+template-src/art/*.png
+template-src/art/*.jpg
